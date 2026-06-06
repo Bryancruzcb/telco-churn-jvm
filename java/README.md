@@ -4,6 +4,26 @@ End-to-end customer-churn prediction on the JVM using [Tribuo](https://tribuo.or
 
 > ⚠️ Written against Tribuo **4.3.1** but **not compiled in the authoring environment** (no JDK/Maven/network there). The only version-sensitive lines are flagged with `BUILD NOTE` comments — see **Build notes** below.
 
+## Features
+
+- **Three models** — logistic regression, random forest (bagging), AdaBoost (boosting) — chosen by a grid search scored with 5-fold cross-validation, with Platt-calibrated probabilities and engineered features.
+- **Web dashboard** — model comparison, an *explainable* single-customer scorer (per-feature drivers), batch CSV scoring with click-through customer drill-downs and per-segment performance, an interactive threshold / ROC / PR / score-distribution view, and a **retention-ROI calculator** that turns scores into expected dollars and finds the value-maximising targeting threshold. Light/dark theme.
+- **REST API** — `/metrics`, `/predict`, `/explain`, `/predict/batch`, `/eval`, documented at `/api.html` (OpenAPI/Swagger).
+- **Engineering** — unit tests (JUnit 5), a GitHub Actions CI pipeline, and a Dockerfile.
+
+## Run with Docker
+
+```bash
+docker build -t telco-churn .
+docker run -p 8080:8080 telco-churn      # then open http://localhost:8080
+```
+
+## Tests
+
+```bash
+mvn test
+```
+
 ## Package layout
 
 ```

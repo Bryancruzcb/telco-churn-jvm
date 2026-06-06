@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Churn API — reference</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%231657c8'/><path d='M4 5v15h15' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/><path d='M18 8l-5 6-3-3-4 5' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
+<style>body{margin:0}.topnote{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 18px;background:#0b2545;color:#dce6f3;font-size:13px}.topnote a{color:#9db8e6}</style>
+</head>
+<body>
+<div class="topnote">Telco Churn REST API — served by the same app at <b>http://localhost:8080</b>. <a href="/">← back to the dashboard</a></div>
+<div id="swagger"></div>
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>
+  const spec = {
+    "openapi": "3.0.3",
+    "info": {
+      "title": "Telco Customer Churn API",
+      "version": "1.0.0",
+      "description": "Score telecom customers for churn risk. Served by the JVM/Tribuo app alongside the web dashboard."
+    },
+    "servers": [{ "url": "http://localhost:8080" }],
+    "paths": {
+      "/health": {
+        "get": {
+          "summary": "Liveness check",
+          "responses": { "200": { "description": "ok", "content": { "text/plain": { "schema": { "type": "string", "example": "ok" } } } } }
+        }
+      },
+      "/metrics": {
+        "get": {
+          "summary": "Training results powering the dashboard",
+          "responses": {
+            "200": { "description": "Model comparison, baseline, risk distribution, cross-validation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Metrics" } } } },
+            "404": { "description": "No metrics yet — train first" }
+          }
+        }
+      },
+      "/predict": {
+        "post": {
+          "summary": "Score one customer",
+          "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Customer" } } } },
+          "responses": { "200": { "description": "Churn probability and risk tier", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Prediction" } } } } }
+        }
+      },
+      "/explain": {
+        "post": {
+          "summary": "Score one customer with per-feature contributions",
+          "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Customer" } } } },
+          "responses": { "200": { "description": "Prediction plus sorted drivers", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Explanation" } } } } }
+        }
+      },
+      "/predict/batch": {
+        "post": {
+          "summary": "Score a whole CSV of customers",
+          "requestBody": { "required": true, "content": { "text/csv": { "schema": { "type": "string", "format": "binary" } } } },
+          "responses": { "200": { "description": "Per-row results plus a risk summary", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchResult" } } } } }
+        }
+      },
+      "/eval": {
+        "get": {
+          "summary": "Held-out test-set scores (for threshold / ROC / PR / ROI views)",
+          "responses": { "200": { "description": "Per-row predicted probability and actual label", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Eval" } } } } }
+        }
+      }
+    },
+    "components": {
+      "schemas": {
+        "Customer": {
+          "type": "object",
+          "properties": {
+            "tenure": { "type": "number", "example": 3 },
+            "MonthlyCharges": { "type": "number", "example": 95.0 },
+            "TotalCharges": { "type": "number", "example": 285.0 },
+            "Contract": { "type": "string", "enum": ["Month-to-month", "One year", "Two year"] },
+            "InternetService": { "type": "string", "enum": ["Fiber optic", "DSL", "No"] },
+            "PaymentMethod": { "type": "string" },
+            "TechSupport": { "type": "string", "enum": ["Yes", "No"] },
+            "OnlineSecurity": { "type": "string", "enum": ["Yes", "No"] },
+            "PaperlessBilling": { "type": "string", "enum": ["Yes", "No"] },
+            "SeniorCitizen": { "type": "integer", "enum": [0, 1] }
+          }
+        },
+        "Prediction": {
+          "type": "object",
+          "properties": { "churn_probability": { "type": "number", "example": 0.81 }, "risk": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"] } }
+        },
+        "Driver": {
+          "type": "object",
+          "properties": { "feature": { "type": "string" }, "label": { "type": "string" }, "value": {}, "delta": { "type": "number", "description": "contribution vs a low-risk reference" } }
+        },
+        "Explanation": {
+          "type": "object",
+          "properties": { "churn_probability": { "type": "number" }, "risk": { "type": "string" }, "drivers": { "type": "array", "items": { "$ref": "#/components/schemas/Driver" } } }
+        },
+        "BatchRow": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "tenure": {}, "contract": { "type": "string" }, "monthlyCharges": {}, "actual": { "type": "string" }, "probability": { "type": "number" }, "risk": { "type": "string" } }
+        },
+        "BatchResult": {
+          "type": "object",
+          "properties": { "count": { "type": "integer" }, "truncated": { "type": "boolean" }, "summary": { "type": "object", "properties": { "high": { "type": "integer" }, "medium": { "type": "integer" }, "low": { "type": "integer" } } }, "rows": { "type": "array", "items": { "$ref": "#/components/schemas/BatchRow" } } }
+        },
+        "Eval": {
+          "type": "object",
+          "properties": { "n": { "type": "integer" }, "p": { "type": "array", "items": { "type": "number" } }, "y": { "type": "array", "items": { "type": "integer", "enum": [0, 1] } } }
+        },
+        "Metrics": {
+          "type": "object",
+          "properties": {
+            "best_model": { "type": "string" },
+            "baseline_accuracy": { "type": "number" },
+            "train_size": { "type": "integer" },
+            "test_size": { "type": "integer" },
+            "results": { "type": "array", "items": { "type": "object" } },
+            "risk_distribution": { "type": "object" },
+            "cross_validation": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    }
+  };
+  window.ui = SwaggerUIBundle({ spec: spec, dom_id: "#swagger", deepLinking: true });
+</script>
+</body>
+</html>
