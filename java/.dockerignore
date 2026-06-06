@@ -1,0 +1,6 @@
+target/
+models/
+reports/
+data/*.csv
+.vscode/
+*.iml

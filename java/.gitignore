@@ -1,0 +1,18 @@
+# Maven build output
+target/
+
+# Trained models
+models/
+
+# Data (don't commit the dataset)
+data/*.csv
+!data/.gitkeep
+
+# Generated reports
+reports/metrics.json
+
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
+.vscode/

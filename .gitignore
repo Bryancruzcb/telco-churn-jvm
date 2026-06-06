@@ -1,0 +1,14 @@
+# OS / IDE
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+# Build output and generated artifacts (recreated by the build / training)
+java/target/
+java/models/
+java/reports/metrics.json
+
+# Datasets — downloaded via java/scripts/fetch_data.sh or auto-generated
+java/data/*.csv
+!java/data/.gitkeep
