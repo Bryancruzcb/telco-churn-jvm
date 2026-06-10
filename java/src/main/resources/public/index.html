@@ -288,6 +288,11 @@
     <div class="content">
       <!-- ---------- OVERVIEW ---------- -->
       <section class="panel active" id="panel-dash">
+        <div class="card" style="margin-bottom:16px">
+          <div class="bd">
+            <div class="note"><b>What is this?</b> An end-to-end machine-learning app that predicts which telecom customers are about to cancel, trained on 7,043 real customers. Below: how three models compare and where the risk concentrates. Use <b>Score a customer</b> in the sidebar to try one customer (there are one-click example buttons), or <b>Batch scoring</b> to score a whole CSV.</div>
+          </div>
+        </div>
         <div class="grid-kpi" id="kpis">
           <div class="kpi"><div class="k">Champion model</div><div class="v sm"><span class="skeleton" style="display:block;width:80%"></span></div></div>
           <div class="kpi"><div class="k">ROC-AUC</div><div class="v"><span class="skeleton" style="display:block;width:60%"></span></div></div>
@@ -326,6 +331,38 @@
           <div class="hd"><h2>Model card</h2><span class="meta">summary &amp; limitations</span></div>
           <div class="bd"><div id="modelCardBody" class="note">—</div></div>
         </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="hd"><h2>Who churns &amp; why</h2><span class="meta">churn rate by segment · 7,043 customers · 26.5% overall</span></div>
+          <div class="bd">
+            <div class="cols">
+              <div><div style="font-size:12px;font-weight:600;color:var(--muted-2);margin-bottom:6px">By contract</div><div class="chart-wrap" style="height:150px"><canvas id="edaContract"></canvas></div></div>
+              <div><div style="font-size:12px;font-weight:600;color:var(--muted-2);margin-bottom:6px">By tenure</div><div class="chart-wrap" style="height:150px"><canvas id="edaTenure"></canvas></div></div>
+            </div>
+            <div class="cols" style="margin-top:10px">
+              <div><div style="font-size:12px;font-weight:600;color:var(--muted-2);margin-bottom:6px">By internet service</div><div class="chart-wrap" style="height:150px"><canvas id="edaInternet"></canvas></div></div>
+              <div><div style="font-size:12px;font-weight:600;color:var(--muted-2);margin-bottom:6px">By payment method</div><div class="chart-wrap" style="height:150px"><canvas id="edaPayment"></canvas></div></div>
+            </div>
+            <div class="note" style="margin-top:12px">Bars in <span style="color:#b42318;font-weight:600">red</span> exceed the 26.5% overall churn rate. Month-to-month contracts, first-year customers, fiber-optic internet, and electronic-check payers are the clearest flight risks.</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="hd"><h2>Fairness &amp; feature importance</h2><span class="meta">held-out test set</span></div>
+          <div class="bd">
+            <div class="cols">
+              <div>
+                <div style="font-size:12px;font-weight:600;color:var(--muted-2);margin-bottom:6px">Performance by subgroup</div>
+                <table id="fairTable"><thead><tr><th>Subgroup</th><th class="num">n</th><th class="num">Churn</th><th class="num">Recall</th><th class="num">AUC</th></tr></thead><tbody></tbody></table>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:600;color:var(--muted-2);margin-bottom:6px">Top feature importance (champion)</div>
+                <div class="chart-wrap" style="height:250px"><canvas id="fairImpChart"></canvas></div>
+              </div>
+            </div>
+            <div class="note" id="fairNote" style="margin-top:12px"></div>
+          </div>
+        </div>
       </section>
 
       <!-- ---------- SINGLE SCORER ---------- -->
@@ -334,6 +371,10 @@
           <div class="card">
             <div class="hd"><h2>Customer attributes</h2></div>
             <div class="bd">
+              <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+                <button class="btn" id="exHigh" type="button">Try a high-risk example</button>
+                <button class="btn" id="exLow" type="button">Try a low-risk example</button>
+              </div>
               <div class="form-grid">
                 <div class="field span2">
                   <label>Tenure <span class="hint" id="tenureVal">12 mo</span></label>
@@ -595,6 +636,92 @@ ${cv?`<h2>5-fold cross-validation</h2><table><tr><th>Model</th><th>ROC-AUC (mean
       + `</div>`
       + `<div class="note"><b>Intended use:</b> rank customers by churn risk to prioritise retention outreach. `
       + `<b>Limitations:</b> estimates from a model trained on historical, public data; the displayed probabilities are model outputs and may not be perfectly calibrated; driver attributions are associations, not proven causes; review before acting and treat this as decision support, not an automated decision.</div>`;
+    renderEda();
+    renderFairness(m);
+  }
+
+  /* ---------- EDA: churn rate (%) by segment, from the 7,043-row dataset ---------- */
+  const EDA = {
+    contract: [['Month-to-month',42.7],['One year',11.3],['Two year',2.8]],
+    tenure:   [['0–12 mo',47.4],['13–24 mo',28.7],['25–48 mo',20.4],['49–72 mo',9.5]],
+    internet: [['Fiber optic',41.9],['DSL',19.0],['No internet',7.4]],
+    payment:  [['Electronic check',45.3],['Mailed check',19.1],['Bank transfer',16.7],['Credit card',15.2]]
+  };
+  function edaBar(canvasId, key, rows){
+    if (!hasChart()) return;
+    destroy(key);
+    charts[key] = new Chart($(canvasId), {
+      type:'bar',
+      data:{ labels: rows.map(r => r[0]),
+        datasets:[{ data: rows.map(r => r[1]),
+          backgroundColor: rows.map(r => r[1] >= 26.5 ? '#b42318' : '#1657c8'),
+          borderRadius:3, barPercentage:.72, categoryPercentage:.82 }]},
+      options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false,
+        scales:{ x:{ min:0, max:50, grid:{color:'#eef2f7'}, ticks:{color:'#8493a1', font:{size:10}, callback:v => v + '%'} },
+                 y:{ grid:{display:false}, ticks:{color:'#16202c', font:{size:11}} } },
+        plugins:{ legend:{display:false},
+          tooltip:{ ...tooltipStyle(), callbacks:{ label: c => c.parsed.x.toFixed(1) + '% churn' } } } }
+    });
+  }
+  function renderEda(){
+    edaBar('edaContract','edaC',EDA.contract);
+    edaBar('edaTenure','edaT',EDA.tenure);
+    edaBar('edaInternet','edaI',EDA.internet);
+    edaBar('edaPayment','edaP',EDA.payment);
+  }
+
+  /* ---------- Fairness (per-subgroup) + champion feature importance ---------- */
+  function renderFairness(m){
+    const fair = (m && m.fairness) || [];
+    const imp = (m && m.feature_importance) || [];
+    const tb = document.querySelector('#fairTable tbody');
+    if (tb){
+      tb.innerHTML = fair.length ? fair.map(r => {
+        const rec = (r.recall == null) ? '—' : Math.round(r.recall * 100) + '%';
+        const auc = (r.roc_auc == null) ? '—' : r.roc_auc.toFixed(3);
+        const churn = Math.round((r.churn_rate || 0) * 100) + '%';
+        return `<tr><td>${esc(prettyField(r.attr))} = ${esc(r.value)}</td><td class="num">${r.n}</td><td class="num">${churn}</td><td class="num">${rec}</td><td class="num">${auc}</td></tr>`;
+      }).join('') : '<tr><td colspan="5" style="color:var(--muted-2)">Train the model to populate fairness metrics.</td></tr>';
+    }
+    if (hasChart()){
+      destroy('fairImp');
+      if (imp.length){
+        const top = imp.slice().reverse();
+        charts.fairImp = new Chart($('fairImpChart'), {
+          type:'bar',
+          data:{ labels: top.map(d => prettyField(d.feature)),
+            datasets:[{ data: top.map(d => +d.weight), backgroundColor:'#1657c8',
+              borderRadius:3, barPercentage:.8, categoryPercentage:.85 }]},
+          options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false,
+            scales:{ x:{ min:0, grid:{color:'#eef2f7'}, ticks:{color:'#8493a1', font:{size:10}} },
+                     y:{ grid:{display:false}, ticks:{color:'#16202c', font:{size:11}} } },
+            plugins:{ legend:{display:false}, tooltip:tooltipStyle() } }
+        });
+      }
+    }
+    const note = $('fairNote');
+    if (note){
+      const withAuc = fair.filter(r => r.roc_auc != null);
+      if (withAuc.length >= 2){
+        let hi = withAuc[0], lo = withAuc[0];
+        withAuc.forEach(r => { if (r.roc_auc > hi.roc_auc) hi = r; if (r.roc_auc < lo.roc_auc) lo = r; });
+        const gap = hi.roc_auc - lo.roc_auc;
+        note.innerHTML = `Computed on the held-out test set. Largest AUC gap across groups is <b>${gap.toFixed(3)}</b> ` +
+          `(${esc(prettyField(lo.attr))}=${esc(lo.value)} at ${lo.roc_auc.toFixed(3)} vs ${esc(prettyField(hi.attr))}=${esc(hi.value)} at ${hi.roc_auc.toFixed(3)}). ` +
+          (gap < 0.05 ? 'No group is materially under-served.' : 'The weaker group is worth monitoring.');
+      } else {
+        note.textContent = '';
+      }
+    }
+  }
+  function prettyField(s){
+    const map = {gender:'Gender', SeniorCitizen:'Senior citizen', Partner:'Partner', Dependents:'Dependents',
+      Contract:'Contract', tenure:'Tenure', MonthlyCharges:'Monthly charges', TotalCharges:'Total charges',
+      InternetService:'Internet', PaymentMethod:'Payment', TechSupport:'Tech support', PaperlessBilling:'Paperless billing',
+      PhoneService:'Phone', MultipleLines:'Multiple lines', OnlineSecurity:'Online security', OnlineBackup:'Online backup',
+      DeviceProtection:'Device protection', StreamingTV:'Streaming TV', StreamingMovies:'Streaming movies',
+      numAddons:'# add-on services', avgMonthlySpend:'Avg monthly spend', chargeDelta:'Charge delta'};
+    return map[s] || s;
   }
   function kpi(k,v,d,sz){ return `<div class="kpi"><div class="k">${esc(k)}</div><div class="v ${sz||''}">${esc(v)}</div><div class="d">${esc(d)}</div></div>`; }
   function fact(k,v){ return `<div><div style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-2)">${esc(k)}</div><div style="font-weight:500;margin-top:3px">${v}</div></div>`; }
@@ -610,6 +737,21 @@ ${cv?`<h2>5-fold cross-validation</h2><table><tr><th>Model</th><th>ROC-AUC (mean
 
   /* ===================== SINGLE SCORER ===================== */
   $('tenure').addEventListener('input', () => $('tenureVal').textContent = $('tenure').value + ' mo');
+
+  // One-click demo profiles so a visitor can score without filling 9 fields.
+  const EXAMPLES = {
+    high: {tenure:2,  MonthlyCharges:95, TotalCharges:190,  Contract:'Month-to-month', InternetService:'Fiber optic', PaymentMethod:'Electronic check',           TechSupport:'No',  PaperlessBilling:'Yes', SeniorCitizen:'1'},
+    low:  {tenure:62, MonthlyCharges:25, TotalCharges:1550, Contract:'Two year',       InternetService:'DSL',         PaymentMethod:'Bank transfer (automatic)', TechSupport:'Yes', PaperlessBilling:'No',  SeniorCitizen:'0'}
+  };
+  function prefillExample(kind){
+    const v = EXAMPLES[kind]; if (!v) return;
+    $('tenure').value = v.tenure; $('tenureVal').textContent = v.tenure + ' mo';
+    ['MonthlyCharges','TotalCharges','Contract','InternetService','PaymentMethod','TechSupport','PaperlessBilling','SeniorCitizen']
+      .forEach(id => { $(id).value = String(v[id]); });
+    $('scoreBtn').click();
+  }
+  $('exHigh').addEventListener('click', () => prefillExample('high'));
+  $('exLow').addEventListener('click', () => prefillExample('low'));
 
   function payload(){
     const ids = ['MonthlyCharges','TotalCharges','Contract','InternetService','PaymentMethod','TechSupport','PaperlessBilling','SeniorCitizen'];

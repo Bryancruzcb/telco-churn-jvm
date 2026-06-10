@@ -12,7 +12,9 @@ import org.tribuo.classification.dtree.CARTClassificationTrainer;
 import org.tribuo.classification.dtree.impurity.GiniIndex;
 import org.tribuo.classification.ensemble.AdaBoostTrainer;
 import org.tribuo.classification.ensemble.VotingCombiner;
-import org.tribuo.classification.sgd.linear.LogisticRegressionTrainer;
+import org.tribuo.classification.sgd.linear.LinearSGDTrainer;
+import org.tribuo.classification.sgd.objectives.LogMulticlass;
+import org.tribuo.math.optimisers.AdaGrad;
 import org.tribuo.common.tree.RandomForestTrainer;
 import org.tribuo.transform.TransformTrainer;
 import org.tribuo.transform.Transformation;
@@ -59,7 +61,11 @@ public final class ModelTrainer {
             }
             TransformationMap scaling =
                     new TransformationMap(new ArrayList<Transformation>(), perField);
-            return new TransformTrainer<>(new LogisticRegressionTrainer(), scaling);
+            // LogisticRegressionTrainer() is hardcoded to 5 epochs, which under-converges
+            // here (~0.76 AUC, high variance). Same objective/optimiser, more epochs.
+            return new TransformTrainer<>(
+                    new LinearSGDTrainer(new LogMulticlass(), new AdaGrad(1.0, 0.1), 50, SEED),
+                    scaling);
         };
     }
 
@@ -85,7 +91,10 @@ public final class ModelTrainer {
     private static Trainer<Label> adaBoost(int weakDepth, int numMembers) {
         CARTClassificationTrainer weak = new CARTClassificationTrainer(
                 weakDepth,         // maxDepth — shallow "weak" learner
-                5.0f,              // minChildWeight
+                1e-5f,             // minChildWeight — AdaBoost normalises the example weights to
+                                   // sum to 1.0, so the forest's 5.0 ("≈5 examples per leaf") makes
+                                   // EVERY split impossible -> root-only stumps that all predict the
+                                   // majority class (the 0.500-AUC bug). A tiny floor lets it split.
                 0.0f,              // minImpurityDecrease
                 1.0f,              // fractionFeaturesInSplit (1.0 => all features)
                 false,             // useRandomSplitPoints
@@ -181,7 +190,8 @@ public final class ModelTrainer {
         double f1 = (precision + recall) == 0.0
                 ? 0.0 : 2 * precision * recall / (precision + recall);
         double auc = AucCalculator.rocAuc(model, test);
-        return new ModelResult(name, precision, recall, f1, auc);
+        double prAuc = AucCalculator.prAuc(model, test);
+        return new ModelResult(name, precision, recall, f1, auc, prAuc);
     }
 
     /** Fraction of the test set whose true label is "stay" — the do-nothing baseline. */

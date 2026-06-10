@@ -5,6 +5,7 @@ import com.example.churn.data.DataLoader;
 import com.example.churn.data.SampleData;
 import com.example.churn.data.Schema;
 import com.example.churn.data.TrainTestData;
+import com.example.churn.model.Analysis;
 import com.example.churn.model.AucCalculator;
 import com.example.churn.model.CvResult;
 import com.example.churn.model.ModelResult;
@@ -14,15 +15,18 @@ import com.example.churn.model.PlattCalibrator;
 import com.example.churn.model.TrainingOutcome;
 import com.example.churn.scoring.RiskTier;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.tribuo.Dataset;
 import org.tribuo.Example;
 import org.tribuo.Model;
 import org.tribuo.classification.Label;
+import org.tribuo.dataset.DatasetView;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +61,18 @@ public final class TrainRunner {
         }
 
         DataLoader loader = new DataLoader();
-        TrainTestData data = loader.trainTestSplit(csv, 0.8, 42L);
+        TrainTestData full = loader.trainTestSplit(csv, 0.8, 42L);
+
+        // 3-way split: carve a calibration slice out of TRAIN so Platt scaling is fit
+        // on data the champion never trained on — and never on the test set we report
+        // metrics against. (train-core trains, validation calibrates, test reports.)
+        int[] perm = shuffledIndices(full.train().size(), 1234L);
+        int valSize = Math.max(2, Math.round(full.train().size() * 0.15f));
+        DatasetView<Label> validation =
+                new DatasetView<>(full.train(), Arrays.copyOfRange(perm, 0, valSize), "calibration");
+        DatasetView<Label> trainCore =
+                new DatasetView<>(full.train(), Arrays.copyOfRange(perm, valSize, perm.length), "train-core");
+        TrainTestData data = new TrainTestData(trainCore, full.test());
         double baselineAccuracy = ModelTrainer.majorityStayFraction(data.test());
 
         ModelTrainer trainer = new ModelTrainer();
@@ -67,13 +82,15 @@ public final class TrainRunner {
 
         TrainingOutcome outcome = trainer.trainAndEvaluate(data, tuning.bestFactories);
         int[] risk = riskCounts(outcome.bestModel(), data);
+        List<Map<String, Object>> fairness = Analysis.fairness(outcome.bestModel(), data.test());
+        List<Map<String, Object>> importance = Analysis.featureImportance(outcome.bestModel(), 12);
 
         Path modelPath = Paths.get(outDir, "models", "churn_model.ser");
         ModelStore.save(outcome.bestModel(), modelPath);
-        writeCalibration(outcome.bestModel(), data, Paths.get(outDir, "models", "calibration.txt"));
+        writeCalibration(outcome.bestModel(), validation, Paths.get(outDir, "models", "calibration.txt"));
 
         Path metricsPath = Paths.get(outDir, "reports", "metrics.json");
-        writeMetrics(outcome, baselineAccuracy, risk, data, csv, tuning.winners, metricsPath);
+        writeMetrics(outcome, baselineAccuracy, risk, data, csv, tuning.winners, fairness, importance, metricsPath);
 
         printSummary(outcome, baselineAccuracy, risk, data, modelPath, metricsPath, showNextSteps);
         printChosen(tuning);
@@ -138,7 +155,8 @@ public final class TrainRunner {
 
     private static void writeMetrics(TrainingOutcome outcome, double baselineAccuracy,
                                      int[] risk, TrainTestData data, Path csv,
-                                     List<CvResult> cv, Path path) throws Exception {
+                                     List<CvResult> cv, List<Map<String, Object>> fairness,
+                                     List<Map<String, Object>> importance, Path path) throws Exception {
         Path parent = path.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
@@ -151,6 +169,7 @@ public final class TrainRunner {
             m.put("recall", round(r.recall));
             m.put("f1", round(r.f1));
             m.put("roc_auc", round(r.rocAuc));
+            m.put("pr_auc", round(r.prAuc));
             results.add(m);
         }
 
@@ -181,6 +200,8 @@ public final class TrainRunner {
             cvList.add(m);
         }
         root.put("cross_validation", cvList);
+        root.put("fairness", fairness);
+        root.put("feature_importance", importance);
 
         new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(path.toFile(), root);
     }
@@ -190,9 +211,9 @@ public final class TrainRunner {
     }
 
     /** Fit Platt scaling on the held-out test set and persist it next to the model. */
-    private static void writeCalibration(Model<Label> model, TrainTestData data, Path path) throws Exception {
+    private static void writeCalibration(Model<Label> model, Dataset<Label> calibrationSet, Path path) throws Exception {
         List<double[]> scoreLabels = new ArrayList<>();
-        for (Example<Label> ex : data.test()) {
+        for (Example<Label> ex : calibrationSet) {
             double p = AucCalculator.churnScore(model.predict(ex).getOutputScores());
             double y = Schema.isChurn(ex.getOutput().getLabel()) ? 1.0 : 0.0;
             scoreLabels.add(new double[]{p, y});
@@ -204,6 +225,22 @@ public final class TrainRunner {
         }
         Files.writeString(path, cal.a + " " + cal.b + System.lineSeparator());
         System.out.printf("Calibrated probabilities (Platt a=%.3f, b=%.3f) -> %s%n", cal.a, cal.b, path);
+    }
+
+    /** A deterministic shuffle of [0, n) used to split a dataset by index. */
+    private static int[] shuffledIndices(int n, long seed) {
+        int[] idx = new int[n];
+        for (int i = 0; i < n; i++) {
+            idx[i] = i;
+        }
+        java.util.Random rng = new java.util.Random(seed);
+        for (int i = n - 1; i > 0; i--) {
+            int j = rng.nextInt(i + 1);
+            int t = idx[i];
+            idx[i] = idx[j];
+            idx[j] = t;
+        }
+        return idx;
     }
 
     private TrainRunner() {

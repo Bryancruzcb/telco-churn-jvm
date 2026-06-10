@@ -21,5 +21,8 @@ jobs:
           java-version: '25'
           cache: maven
 
+      - name: Fetch dataset (best-effort; the model-quality test skips if absent)
+        run: bash scripts/fetch_data.sh || echo "dataset fetch failed; model-quality test will be skipped"
+
       - name: Build and test
         run: mvn -B -ntp clean package

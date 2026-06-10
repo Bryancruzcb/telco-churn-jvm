@@ -82,6 +82,81 @@ public final class AucCalculator {
                 / ((double) positives * negatives);
     }
 
+    /**
+     * Area under the precision–recall curve (average precision) for the churn
+     * ("Yes") class. More informative than ROC-AUC under class imbalance.
+     */
+    public static double prAuc(Model<Label> model, Dataset<Label> test) {
+        List<ScoredPoint> points = new ArrayList<>();
+        for (Example<Label> ex : test) {
+            double s = churnScore(model.predict(ex).getOutputScores());
+            points.add(new ScoredPoint(s, Schema.isChurn(ex.getOutput().getLabel())));
+        }
+        long totalPositives = points.stream().filter(p -> p.churn).count();
+        if (totalPositives == 0) {
+            return Double.NaN;
+        }
+        points.sort((a, b) -> Double.compare(b.score, a.score)); // highest score first
+
+        double ap = 0.0;
+        long tp = 0;
+        long fp = 0;
+        double prevRecall = 0.0;
+        int i = 0;
+        while (i < points.size()) {
+            double s = points.get(i).score;
+            while (i < points.size() && points.get(i).score == s) { // ties together
+                if (points.get(i).churn) {
+                    tp++;
+                } else {
+                    fp++;
+                }
+                i++;
+            }
+            double recall = (double) tp / totalPositives;
+            double precision = (double) tp / (tp + fp);
+            ap += (recall - prevRecall) * precision;
+            prevRecall = recall;
+        }
+        return ap;
+    }
+
+    /** ROC-AUC from pre-computed (score, label) pairs, where label 1.0 = churn. */
+    public static double rocAuc(List<double[]> scoreLabels) {
+        long pos = 0;
+        for (double[] s : scoreLabels) {
+            if (s[1] == 1.0) {
+                pos++;
+            }
+        }
+        long neg = scoreLabels.size() - pos;
+        if (pos == 0 || neg == 0) {
+            return Double.NaN;
+        }
+        List<double[]> pts = new ArrayList<>(scoreLabels);
+        pts.sort((a, b) -> Double.compare(a[0], b[0]));
+        double[] ranks = new double[pts.size()];
+        int i = 0;
+        while (i < pts.size()) {
+            int j = i;
+            while (j < pts.size() - 1 && pts.get(j + 1)[0] == pts.get(i)[0]) {
+                j++;
+            }
+            double avg = (i + j) / 2.0 + 1.0;
+            for (int k = i; k <= j; k++) {
+                ranks[k] = avg;
+            }
+            i = j + 1;
+        }
+        double sumPos = 0.0;
+        for (int k = 0; k < pts.size(); k++) {
+            if (pts.get(k)[1] == 1.0) {
+                sumPos += ranks[k];
+            }
+        }
+        return (sumPos - pos * (pos + 1) / 2.0) / ((double) pos * neg);
+    }
+
     private AucCalculator() {
     }
 }

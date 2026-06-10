@@ -2,8 +2,6 @@
 
 End-to-end customer-churn prediction on the JVM using [Tribuo](https://tribuo.org) (Oracle's ML library). Train and compare models, evaluate with recall/ROC-AUC, and serve predictions via a CLI, a REST API, and a **web UI** with three views: a model-performance **dashboard**, a single-customer **scorer**, and **batch CSV scoring**. Code is split into small, single-responsibility classes organized by package.
 
-> ⚠️ Written against Tribuo **4.3.1** but **not compiled in the authoring environment** (no JDK/Maven/network there). The only version-sensitive lines are flagged with `BUILD NOTE` comments — see **Build notes** below.
-
 ## Features
 
 - **Three models** — logistic regression, random forest (bagging), AdaBoost (boosting) — chosen by a grid search scored with 5-fold cross-validation, with Platt-calibrated probabilities and engineered features.
@@ -103,7 +101,7 @@ curl -s -X POST localhost:8080/predict -H 'Content-Type: application/json' \
 # score a whole CSV
 curl -s -X POST localhost:8080/predict/batch -H 'Content-Type: text/csv' \
      --data-binary @data/WA_Fn-UseC_-Telco-Customer-Churn.csv
-# {"count":1500,"summary":{"high":...},"rows":[{"id":...,"probability":0.81,"risk":"HIGH"}, ...]}
+# {"count":7043,"summary":{"high":...},"rows":[{"id":...,"probability":0.81,"risk":"HIGH"}, ...]}
 ```
 
 ## Design (OOP & FP, applied where they help)
@@ -116,11 +114,17 @@ curl -s -X POST localhost:8080/predict/batch -H 'Content-Type: text/csv' \
 
 Deliberately avoided (would be over-engineering here): interfaces/factories for the single data source, a DI framework, premature generics.
 
-## Build notes (confirm on first compile)
+## Results (real IBM Telco data — 7,043 customers)
 
-1. `model/ModelTrainer.java` — the `CARTClassificationTrainer(...)` constructor (used with `fractionFeaturesInSplit = 0.5` to make the forest random). Confirm the arg order for your Tribuo version.
-2. `data/DataLoader.java` — `new RowProcessor<>(responseProcessor, fieldProcessors)`; if your version only exposes the builder, switch to `RowProcessor.Builder`.
-3. `XGBoostClassificationTrainer` needs the `tribuo-classification-xgboost` artifact (already in `pom.xml`), which pulls a native `xgboost4j` binary.
+5-fold cross-validated ROC-AUC:
+
+| Model | ROC-AUC | Role |
+|---|---|---|
+| AdaBoost | 0.834 | boosting (SAMME) |
+| Random forest | 0.830 | bagging |
+| Logistic regression | 0.756 | linear baseline |
+
+The random forest is selected as champion on the held-out test set (**ROC-AUC 0.843**) against a **0.719** majority-class baseline — so accuracy alone is a trap; models are chosen by ROC-AUC and judged on recall at a business threshold. Build and tests run in GitHub Actions CI on every push.
 
 ## Tech stack
 

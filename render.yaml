@@ -1,0 +1,11 @@
+# Render Blueprint — deploys the churn web app as a Docker web service.
+# In Render: New → Blueprint → connect this repo → Apply.
+services:
+  - type: web
+    name: telco-churn-jvm
+    runtime: docker
+    plan: free
+    dockerfilePath: ./java/Dockerfile
+    dockerContext: ./java
+    healthCheckPath: /metrics
+    autoDeploy: true
